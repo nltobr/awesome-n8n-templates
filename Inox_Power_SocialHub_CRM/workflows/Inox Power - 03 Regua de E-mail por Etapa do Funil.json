@@ -1,0 +1,638 @@
+{
+  "name": "Inox Power - 03 Regua de E-mail por Etapa do Funil",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03 - Regua de e-mail por etapa do funil\n\nRoda uma vez por dia, de manha, e envia **o e-mail do dia** de cada trilha ativa.\n\n**Trilhas** (etiqueta `regua:*`, uma por contato)\n- `t0-consumidor-final` - devolve para integrador parceiro\n- `t1-qualificado` - 4 e-mails, D0 a D6\n- `t2-orcamento` - 5 e-mails, D0 a D14 (a que mais converte)\n- `t3-onboarding` - 3 e-mails do pedido ganho\n- `t4-recompra` - NPS + recompra + programa de volume\n- `t5-reativacao` - 3 e-mails para inativo de 90 dias\n- `t6-nutricao` - ciclo trimestral para lead C e perdido\n\n**Travas embutidas**\n- nao envia sabado e domingo\n- respeita `optout:email`\n- idempotente: guarda os ids ja enviados em `regua_emails_enviados`\n- **pausa sozinha quando o contato responde** (webhook abaixo)",
+        "height": 520,
+        "width": 640,
+        "color": 7
+      },
+      "id": "sticky-36136944",
+      "name": "Sticky Note 36944",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -520
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Pausa automatica\n\nO segundo gatilho recebe do SocialHub: contato respondeu, mudou de etapa ou pediu descadastro.\n\nRegra de ouro: **se o lead falou, a maquina cala**. A regua volta so quando o vendedor devolver o card para uma etapa com trilha.",
+        "height": 220,
+        "width": 640,
+        "color": 3
+      },
+      "id": "sticky-39530999",
+      "name": "Sticky Note 30999",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "todo-dia-as-8h",
+      "name": "Todo Dia as 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ tag_prefix: 'regua:', limit: 500 }) }}"
+      },
+      "id": "listar-contatos-com-regua-ativa",
+      "name": "Listar Contatos com Regua Ativa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        -260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Confirme o parametro de filtro por etiqueta na API do SocialHub.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "separar-contatos",
+      "name": "Separar Contatos",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        460,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---------------------------------------------------------------------------\n// Motor da regua de e-mail da Inox Power.\n// Uma trilha ativa por contato (etiqueta `regua:*`). O dia relativo e contado\n// a partir do custom field `regua_iniciada_em`, gravado quando a etiqueta entra.\n// Regras: nao envia fim de semana, nao envia para quem tem `optout:email`,\n// e a trilha pausa sozinha quando o contato responde (workflow trata via webhook).\n// ---------------------------------------------------------------------------\n\nconst ASSINATURA = `\n  <p style=\"margin-top:28px;font-size:14px;color:#444\">\n    <strong>{{vendedor}}</strong><br>\n    Inox Power &middot; Estruturas para energia solar<br>\n    WhatsApp {{whatsapp_comercial}}\n  </p>\n  <p style=\"font-size:11px;color:#999\">\n    Recebeu por engano? <a href=\"{{link_optout}}\">Cancele estes e-mails</a>.\n  </p>`;\n\nfunction wrap(html) {\n  return `<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#111;max-width:600px\">${html}${ASSINATURA}</div>`;\n}\n\nconst TRILHAS = {\n  // T0 - consumidor final: nao e nosso cliente direto, vira indicacao.\n  't0-consumidor-final': [\n    { dia: 0, id: 't0e1',\n      assunto: 'Sobre o seu projeto solar, {{primeiro_nome}}',\n      html: wrap(`<p>Oi, {{primeiro_nome}}.</p>\n      <p>A Inox Power fabrica a <strong>estrutura de fixacao</strong> dos paineis - vendemos para integradores, nao fazemos a instalacao.</p>\n      <p>Para nao te deixar na mao: seguem 3 integradores parceiros que atendem a sua regiao e usam a nossa estrutura. Pode falar com eles direto.</p>\n      <p>{{lista_integradores}}</p>\n      <p>Se preferir, respondo qualquer duvida tecnica sobre telhado e fixacao.</p>`) },\n  ],\n\n  // T1 - qualificado, ainda sem dados para cotar.\n  't1-qualificado': [\n    { dia: 0, id: 't1e1',\n      assunto: 'O que eu preciso para fechar seu orcamento hoje',\n      html: wrap(`<p>{{primeiro_nome}}, obrigado pelo contato.</p>\n      <p>Para eu te mandar o orcamento da estrutura ainda hoje, preciso de 4 informacoes:</p>\n      <ol>\n        <li>Potencia do sistema (kWp) ou quantidade de modulos;</li>\n        <li>Modelo/dimensao do modulo (ex.: 2278 x 1134 mm);</li>\n        <li>Tipo de telhado: ceramico, metalico, fibrocimento, laje, solo ou carport;</li>\n        <li>CEP de entrega.</li>\n      </ol>\n      <p>Se tiver <strong>foto do telhado</strong>, melhor ainda - resolve a duvida de fixacao antes da obra.</p>\n      <p>Pode responder por aqui ou no WhatsApp {{whatsapp_comercial}}.</p>`) },\n    { dia: 1, id: 't1e2',\n      assunto: 'Catalogo Inox Power + tabela de compatibilidade de modulos',\n      html: wrap(`<p>{{primeiro_nome}}, deixo o material tecnico para voce ja ir dimensionando:</p>\n      <ul>\n        <li><a href=\"{{link_catalogo}}\">Catalogo completo de perfis, ganchos e grampos</a></li>\n        <li><a href=\"{{link_compatibilidade}}\">Tabela de compatibilidade por modelo de modulo</a></li>\n        <li><a href=\"{{link_memorial}}\">Memorial de calculo padrao (NBR 6123 - carga de vento)</a></li>\n      </ul>\n      <p>Qualquer projeto que voce mandar, devolvo a lista de material fechada.</p>`) },\n    { dia: 3, id: 't1e3',\n      assunto: '3 erros de fixacao que viram infiltracao (e retrabalho)',\n      html: wrap(`<p>{{primeiro_nome}}, os tres problemas que mais aparecem em obra:</p>\n      <ol>\n        <li><strong>Gancho fixado na telha e nao no caibro</strong> - a telha trinca no primeiro vento forte.</li>\n        <li><strong>Perfil subdimensionado no vao</strong> - deforma e desalinha a fileira inteira.</li>\n        <li><strong>Furacao no fibrocimento sem vedacao dupla</strong> - infiltra na primeira chuva de vento.</li>\n      </ol>\n      <p><a href=\"{{link_guia_instalacao}}\">Guia de instalacao com torque recomendado</a> - 4 paginas, direto ao ponto.</p>`) },\n    { dia: 6, id: 't1e4',\n      assunto: 'Seu projeto ainda esta de pe?',\n      html: wrap(`<p>{{primeiro_nome}}, so para eu organizar a fila de producao desta semana: o projeto ainda esta de pe?</p>\n      <p>Responda com uma palavra:</p>\n      <ul>\n        <li><strong>SIM</strong> - eu te mando o orcamento hoje;</li>\n        <li><strong>DEPOIS</strong> - te procuro no mes que vem;</li>\n        <li><strong>NAO</strong> - encerro por aqui, sem insistencia.</li>\n      </ul>`) },\n  ],\n\n  // T2 - orcamento enviado. E a trilha que mais paga a conta.\n  't2-orcamento': [\n    { dia: 0, id: 't2e1',\n      assunto: 'Orcamento Inox Power {{numero_orcamento}} - estrutura para {{kwp}} kWp',\n      html: wrap(`<p>{{primeiro_nome}}, segue o orcamento em anexo. Resumo:</p>\n      <ul>\n        <li><strong>Aplicacao:</strong> telhado {{aplicacao}}</li>\n        <li><strong>Sistema:</strong> {{kwp}} kWp / {{modulos}} modulos</li>\n        <li><strong>Prazo de producao:</strong> {{prazo_producao}}</li>\n        <li><strong>Frete:</strong> {{modalidade_frete}} para {{cidade_uf}}</li>\n        <li><strong>Validade:</strong> {{validade}}</li>\n      </ul>\n      <p><a href=\"{{link_aprovacao}}\">Aprovar orcamento</a> ou responda aqui que eu ajusto o que precisar.</p>`) },\n    { dia: 1, id: 't2e2',\n      assunto: 'Como eu li o seu projeto (memorial resumido)',\n      html: wrap(`<p>{{primeiro_nome}}, para voce nao comparar so o numero final:</p>\n      <ul>\n        <li>Perfil {{perfil_especificado}} dimensionado para carga de vento da sua regiao (NBR 6123);</li>\n        <li>Fixacao especifica para telhado {{aplicacao}} - sem improviso e sem furo extra;</li>\n        <li>Aluminio anodizado e inox 304 nos elementos de fixacao: {{garantia}} de garantia estrutural.</li>\n      </ul>\n      <p>Se aparecer proposta mais barata, me manda que eu comparo <em>item a item</em> e te digo onde esta a diferenca.</p>`) },\n    { dia: 3, id: 't2e3',\n      assunto: 'Onde a nossa estrutura fica mais barata: na obra',\n      html: wrap(`<p>{{primeiro_nome}}, a conta que costuma virar a decisao do integrador:</p>\n      <ul>\n        <li>Kit pre-montado - menos pecas soltas, menos erro de campo;</li>\n        <li>Equipe monta mais rapido: menos diaria por obra;</li>\n        <li>Menos retorno de garantia por infiltracao.</li>\n      </ul>\n      <p>\"{{depoimento}}\" - {{cliente_depoimento}}</p>\n      <p>Quer que eu refaca o orcamento com outra configuracao para comparar?</p>`) },\n    { dia: 7, id: 't2e4',\n      assunto: 'Sua cotacao vence em 3 dias - quer que eu revise algo?',\n      html: wrap(`<p>{{primeiro_nome}}, o orcamento {{numero_orcamento}} vence em 3 dias e o aco reajusta na virada da tabela.</p>\n      <p>Antes de vencer, consigo mexer em:</p>\n      <ul>\n        <li><strong>Frete</strong> - FOB com a sua transportadora costuma sair melhor;</li>\n        <li><strong>Pagamento</strong> - parcelamento ou boleto para faturamento;</li>\n        <li><strong>Escopo</strong> - trocar item por equivalente mais economico.</li>\n      </ul>\n      <p>Me diz qual dos tres e eu refaco hoje.</p>`) },\n    { dia: 14, id: 't2e5',\n      assunto: 'Fecho ou arquivo o orcamento {{numero_orcamento}}?',\n      html: wrap(`<p>{{primeiro_nome}}, nao quero virar aquele fornecedor que insiste.</p>\n      <p>Me responde so uma palavra: <strong>FECHA</strong> ou <strong>ARQUIVA</strong>.</p>\n      <p>Se for arquiva, sem problema - guardo o projeto e te procuro so quando tiver novidade de tabela.</p>`) },\n  ],\n\n  // T3 - ganho: onboarding do pedido. Reduz chamado no pos-venda.\n  't3-onboarding': [\n    { dia: 0, id: 't3e1',\n      assunto: 'Pedido {{numero_pedido}} confirmado - o que acontece agora',\n      html: wrap(`<p>{{primeiro_nome}}, pedido confirmado. Cronograma:</p>\n      <ol>\n        <li>Producao: {{prazo_producao}};</li>\n        <li>Expedicao: voce recebe NF e rastreio por e-mail;</li>\n        <li>Entrega prevista: {{previsao_entrega}}.</li>\n      </ol>\n      <p>Responsavel pelo seu pedido: {{vendedor}} - {{whatsapp_comercial}}.</p>`) },\n    { dia: 2, id: 't3e2',\n      assunto: 'Checklist de recebimento (leia antes de assinar o canhoto)',\n      html: wrap(`<p>{{primeiro_nome}}, quando o caminhao chegar:</p>\n      <ol>\n        <li>Confira a quantidade de volumes contra a NF;</li>\n        <li>Fotografe qualquer avaria <strong>antes</strong> de assinar;</li>\n        <li>Avaria so e coberta se registrada em ate 24 h.</li>\n      </ol>\n      <p>Guarde este e-mail - e o que resolve 90% dos problemas de transporte.</p>`) },\n    { dia: 5, id: 't3e3',\n      assunto: 'Guia de instalacao e torque recomendado',\n      html: wrap(`<p>{{primeiro_nome}}, para a equipe nao perder tempo em campo:</p>\n      <ul>\n        <li><a href=\"{{link_guia_instalacao}}\">Guia de instalacao (PDF)</a></li>\n        <li><a href=\"{{link_video}}\">Video de montagem - {{aplicacao}}</a></li>\n        <li>Torque recomendado: {{torque}}</li>\n      </ul>\n      <p>Duvida em obra? Chama no WhatsApp que a gente atende ao vivo.</p>`) },\n  ],\n\n  // T4 - pos-obra e recompra: onde esta a margem do integrador recorrente.\n  't4-recompra': [\n    { dia: 10, id: 't4e1',\n      assunto: 'Como foi a montagem, {{primeiro_nome}}?',\n      html: wrap(`<p>Uma pergunta so, nota de 0 a 10: <strong>o quanto voce indicaria a Inox Power para outro integrador?</strong></p>\n      <p>{{botoes_nps}}</p>\n      <p>E se puder mandar uma foto da obra pronta, a gente publica marcando a sua empresa.</p>`) },\n    { dia: 25, id: 't4e2',\n      assunto: 'Ja tem a proxima obra? Travo o preco e a fila',\n      html: wrap(`<p>{{primeiro_nome}}, se ja tem o proximo projeto fechado, me manda a lista que eu:</p>\n      <ul>\n        <li>mantenho o preco da ultima compra;</li>\n        <li>reservo posicao na fila de producao desta semana.</li>\n      </ul>`) },\n    { dia: 45, id: 't4e3',\n      assunto: 'Condicao para integrador parceiro (volume mensal)',\n      html: wrap(`<p>{{primeiro_nome}}, para quem compra todo mes temos tabela escalonada:</p>\n      <ul>\n        <li>a partir de {{faixa_1}} - desconto progressivo;</li>\n        <li>prazo de producao reduzido;</li>\n        <li>suporte tecnico direto com engenharia.</li>\n      </ul>\n      <p>Quer que eu simule com o seu volume medio?</p>`) },\n  ],\n\n  // T5 - reativacao de quem sumiu.\n  't5-reativacao': [\n    { dia: 0, id: 't5e1',\n      assunto: 'Faz {{meses_inativo}} meses - o que mudou por aqui',\n      html: wrap(`<p>{{primeiro_nome}}, novidades desde a sua ultima compra:</p>\n      <ul>\n        <li>{{novidade_1}}</li>\n        <li>{{novidade_2}}</li>\n        <li>Prazo medio de producao caiu para {{prazo_producao}}.</li>\n      </ul>`) },\n    { dia: 7, id: 't5e2',\n      assunto: 'Tabela nova + condicao de retorno',\n      html: wrap(`<p>{{primeiro_nome}}, deixo a <a href=\"{{link_tabela}}\">tabela atualizada</a>.</p>\n      <p>Na primeira compra de retorno aplico {{condicao_retorno}}. Vale ate {{validade}}.</p>`) },\n    { dia: 21, id: 't5e3',\n      assunto: 'Posso te tirar da lista?',\n      html: wrap(`<p>{{primeiro_nome}}, se a Inox Power nao faz mais sentido para voce, me diz que eu paro de te escrever - sem ressentimento.</p>\n      <p>Se for so timing, responde \"DEPOIS\" que eu volto daqui a 6 meses.</p>`) },\n  ],\n\n  // T6 - nutricao continua (leads C, perdidos, inativos). Ciclo trimestral.\n  't6-nutricao': [\n    { dia: 0, id: 't6e1',\n      assunto: 'Dimensionamento de estrutura: a conta que quase ninguem faz',\n      html: wrap(`<p>Carga de vento, vao entre apoios e sobrecarga no telhado - <a href=\"{{link_memorial}}\">o material tecnico esta aqui</a>.</p>`) },\n    { dia: 30, id: 't6e2',\n      assunto: 'Obra de {{kwp_caso}} kWp em telhado {{aplicacao_caso}}: os numeros',\n      html: wrap(`<p>Tempo de montagem, equipe e material usado no caso real: <a href=\"{{link_caso}}\">ver estudo de caso</a>.</p>`) },\n    { dia: 60, id: 't6e3',\n      assunto: 'Tabela Inox Power do trimestre',\n      html: wrap(`<p>{{primeiro_nome}}, <a href=\"{{link_tabela}}\">tabela do trimestre</a> e prazos atualizados. Se tiver projeto na mesa, e so mandar a lista.</p>`) },\n  ],\n};\n\n// --- execucao -------------------------------------------------------------\nconst hoje = new Date();\nconst diaSemana = hoje.getUTCDay(); // 0 = domingo, 6 = sabado\nconst out = [];\n\nfor (const item of $input.all()) {\n  const c = item.json;\n  const tags = c.tags ?? [];\n\n  if (tags.includes('optout:email')) continue;\n  if (!c.email) continue;\n  if (diaSemana === 0 || diaSemana === 6) continue; // regua nao roda no fim de semana\n\n  const tagRegua = tags.find((t) => String(t).startsWith('regua:'));\n  if (!tagRegua) continue;\n\n  const trilhaId = tagRegua.replace('regua:', '');\n  const trilha = TRILHAS[trilhaId];\n  if (!trilha) continue;\n\n  const inicio = new Date(c.custom_fields?.regua_iniciada_em ?? c.created_at ?? hoje);\n  const dias = Math.floor((hoje - inicio) / 86400000);\n\n  const email = trilha.find((e) => e.dia === dias);\n  if (!email) continue;\n\n  const enviados = String(c.custom_fields?.regua_emails_enviados ?? '').split(',');\n  if (enviados.includes(email.id)) continue; // idempotencia\n\n  // Substitui as variaveis do template pelos dados do contato.\n  const vars = {\n    primeiro_nome: (c.name ?? '').split(' ')[0] || 'tudo bem',\n    nome: c.name ?? '',\n    vendedor: c.owner?.name ?? 'Comercial Inox Power',\n    whatsapp_comercial: $vars?.INOX_WHATSAPP ?? '(00) 0000-0000',\n    ...(c.custom_fields ?? {}),\n  };\n  const render = (s) => String(s).replace(/\\{\\{(\\w+)\\}\\}/g, (m, k) => (vars[k] ?? `{{${k}}}`));\n\n  out.push({\n    json: {\n      contato_id: c.id,\n      email: c.email,\n      nome: c.name,\n      trilha: trilhaId,\n      email_id: email.id,\n      assunto: render(email.assunto),\n      corpo_html: render(email.html),\n      ultimo_da_trilha: email.id === trilha[trilha.length - 1].id,\n      enviados_atualizado: [...enviados.filter(Boolean), email.id].join(','),\n    },\n  });\n}\n\nreturn out;"
+      },
+      "id": "motor-da-regua",
+      "name": "Motor da Regua",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.assunto }}",
+        "message": "={{ $json.corpo_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "enviar-e-mail",
+      "name": "Enviar E-mail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        900,
+        -260
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "gmail-inox",
+          "name": "Gmail - comercial@inoxpower"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ custom_fields: { regua_emails_enviados: $('Motor da Regua').item.json.enviados_atualizado } }) }}"
+      },
+      "id": "marcar-e-mail-como-enviado",
+      "name": "Marcar E-mail como Enviado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        -260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $('Motor da Regua').item.json.contato_id }}/notes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ note: '[Regua ' + $('Motor da Regua').item.json.trilha + '] enviado ' + $('Motor da Regua').item.json.email_id + ' - assunto: ' + $('Motor da Regua').item.json.assunto }) }}"
+      },
+      "id": "registrar-no-historico",
+      "name": "Registrar no Historico",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        -260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ult",
+              "leftValue": "={{ $('Motor da Regua').item.json.ultimo_da_trilha }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "era-o-ultimo-da-trilha?",
+      "name": "Era o Ultimo da Trilha?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $('Motor da Regua').item.json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: ['regua:' + $('Motor da Regua').item.json.trilha] }) }}"
+      },
+      "id": "encerrar-trilha",
+      "name": "Encerrar Trilha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        -360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Fim da trilha: tira a etiqueta. T2 sem resposta cai para t6-nutricao no workflow 04.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inoxpower/regua-evento",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook---contato-respondeu---mudou-de-etapa",
+      "name": "Webhook - Contato Respondeu / Mudou de Etapa",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "contact_replied",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "respondeu - pausar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "deal_stage_changed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "mudou etapa - matricular"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "email_unsubscribed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "descadastro"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "tipo-do-evento",
+      "name": "Tipo do Evento",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        240,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.body.contact_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tag_prefix: 'regua:' }) }}"
+      },
+      "id": "pausar-regua-(remover-etiqueta)",
+      "name": "Pausar Regua (remover etiqueta)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Lead respondeu: o vendedor assume a conversa e a automacao sai da frente.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mapa unico entre etapa do funil e trilha da regua.\n// Mudou a etapa no Kanban -> muda a trilha. Nao ha regua \"solta\".\nconst MAPA = {\n  '3. Dados do projeto': 'regua:t1-qualificado',\n  '4. Orcamento enviado': 'regua:t2-orcamento',\n  '6. Fechado - aguardando pagamento': 'regua:t3-onboarding',\n  '7. Ganho': 'regua:t3-onboarding',\n  '8. Perdido': 'regua:t6-nutricao',\n  '9. Nutricao': 'regua:t6-nutricao',\n};\nconst b = $json.body;\nconst trilha = MAPA[b.stage];\nif (!trilha) return [];\nreturn [{ json: { contato_id: b.contact_id, trilha, iniciada_em: new Date().toISOString() } }];"
+      },
+      "id": "etapa-->-trilha",
+      "name": "Etapa -> Trilha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: [$json.trilha], replace_prefix: 'regua:' }) }}"
+      },
+      "id": "matricular-na-trilha",
+      "name": "Matricular na Trilha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ custom_fields: { regua_iniciada_em: $json.iniciada_em, regua_emails_enviados: '' } }) }}"
+      },
+      "id": "zerar-contador-da-trilha",
+      "name": "Zerar Contador da Trilha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.body.contact_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: ['optout:email'] }) }}"
+      },
+      "id": "aplicar-opt-out",
+      "name": "Aplicar Opt-out",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        580
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Todo Dia as 8h": {
+      "main": [
+        [
+          {
+            "node": "Listar Contatos com Regua Ativa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar Contatos com Regua Ativa": {
+      "main": [
+        [
+          {
+            "node": "Separar Contatos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar Contatos": {
+      "main": [
+        [
+          {
+            "node": "Motor da Regua",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Motor da Regua": {
+      "main": [
+        [
+          {
+            "node": "Enviar E-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar E-mail": {
+      "main": [
+        [
+          {
+            "node": "Marcar E-mail como Enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar E-mail como Enviado": {
+      "main": [
+        [
+          {
+            "node": "Registrar no Historico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar no Historico": {
+      "main": [
+        [
+          {
+            "node": "Era o Ultimo da Trilha?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Era o Ultimo da Trilha?": {
+      "main": [
+        [
+          {
+            "node": "Encerrar Trilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Contato Respondeu / Mudou de Etapa": {
+      "main": [
+        [
+          {
+            "node": "Tipo do Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tipo do Evento": {
+      "main": [
+        [
+          {
+            "node": "Pausar Regua (remover etiqueta)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Etapa -> Trilha",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aplicar Opt-out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Etapa -> Trilha": {
+      "main": [
+        [
+          {
+            "node": "Matricular na Trilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Matricular na Trilha": {
+      "main": [
+        [
+          {
+            "node": "Zerar Contador da Trilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "Inox Power"
+    },
+    {
+      "name": "SocialHub"
+    },
+    {
+      "name": "E-mail"
+    },
+    {
+      "name": "Regua"
+    }
+  ],
+  "meta": {
+    "instanceId": "inox-power-socialhub"
+  }
+}

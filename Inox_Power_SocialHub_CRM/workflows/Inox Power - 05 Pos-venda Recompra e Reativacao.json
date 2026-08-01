@@ -1,0 +1,526 @@
+{
+  "name": "Inox Power - 05 Pos-venda Recompra e Reativacao",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 05 - Pos-venda, recompra e reativacao\n\nO funil 2 (Pos-venda) e o que sustenta o faturamento de um fabricante de estrutura: o integrador bom compra todo mes.\n\n**Gatilho 1 - pedido faturado no ERP** (Bling/Tiny -> webhook): move o card para o funil 2, matricula na trilha T3 de onboarding e grava a data do ultimo pedido.\n\n**Gatilho 2 - varredura diaria** por tempo sem pedido:\n- integrador recorrente: risco em 30 d, inativo em 60 d\n- demais: risco em 45 d, inativo em 90 d\n- 180 d: sai da base ativa (higiene)\n\nCada estado matricula a trilha certa (T4 recompra / T5 reativacao) e move o card.",
+        "height": 420,
+        "width": 640,
+        "color": 7
+      },
+      "id": "sticky-54145119",
+      "name": "Sticky Note 45119",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inoxpower/pedido-faturado",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook---pedido-faturado-(erp)",
+      "name": "Webhook - Pedido Faturado (ERP)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "contato_id",
+              "value": "={{ $json.body.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b",
+              "name": "numero_pedido",
+              "value": "={{ $json.body.numero_pedido }}",
+              "type": "string"
+            },
+            {
+              "id": "c",
+              "name": "valor",
+              "value": "={{ $json.body.valor_total }}",
+              "type": "number"
+            },
+            {
+              "id": "d",
+              "name": "faturado_em",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "dados-do-pedido",
+      "name": "Dados do Pedido",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ custom_fields: { ultimo_pedido_em: $json.faturado_em, numero_pedido: $json.numero_pedido, ticket_ultimo_pedido: $json.valor, regua_iniciada_em: $json.faturado_em, regua_emails_enviados: '' } }) }}"
+      },
+      "id": "gravar-ultimo-pedido",
+      "name": "Gravar Ultimo Pedido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        -180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: ['regua:t3-onboarding', 'funil2:cliente-ativo'], replace_prefix: 'regua:' }) }}"
+      },
+      "id": "matricular-em-onboarding-(t3)",
+      "name": "Matricular em Onboarding (T3)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact_id: $json.contato_id, pipeline: 'Pos-venda', stage: 'Pedido em producao', title: 'Pedido ' + $json.numero_pedido }) }}"
+      },
+      "id": "criar-card-no-funil-pos-venda",
+      "name": "Criar Card no Funil Pos-venda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "todo-dia-as-9h30",
+      "name": "Todo Dia as 9h30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ tag_prefix: 'funil2:', limit: 1000 }) }}"
+      },
+      "id": "listar-clientes-ativos",
+      "name": "Listar Clientes Ativos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "separar-clientes",
+      "name": "Separar Clientes",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Integrador que compra estrutura compra de novo. O que mata a recorrencia\n// nao e preco: e silencio. Aqui a base de clientes ganhos e varrida todo dia\n// e classificada por tempo desde o ultimo pedido.\nconst HOJE = new Date();\n\nreturn $input.all().map((item) => {\n  const c = item.json;\n  const ultimo = new Date(c.custom_fields?.ultimo_pedido_em ?? c.updated_at);\n  const dias = Math.floor((HOJE - ultimo) / 86400000);\n  const tags = c.tags ?? [];\n\n  // Integrador recorrente tem ciclo mais curto: cobra antes.\n  const recorrente = tags.includes('porte:recorrente-mensal');\n  const limiteRisco = recorrente ? 30 : 45;\n  const limiteInativo = recorrente ? 60 : 90;\n\n  let estado = null;\n  if (dias >= 180) estado = 'descartar';\n  else if (dias >= limiteInativo) estado = 'inativo';\n  else if (dias >= limiteRisco) estado = 'em-risco';\n\n  if (!estado) return null;\n  if (tags.includes('status:ciclo-' + estado)) return null; // ja tratado neste ciclo\n\n  return {\n    json: {\n      contato_id: c.id,\n      nome: c.name,\n      email: c.email,\n      dias_sem_pedido: dias,\n      meses_inativo: Math.floor(dias / 30),\n      estado,\n      etiquetas: {\n        'em-risco': ['funil2:em-risco', 'status:ciclo-em-risco', 'regua:t4-recompra'],\n        'inativo': ['funil2:inativo', 'status:ciclo-inativo', 'regua:t5-reativacao'],\n        'descartar': ['funil2:perdido-inatividade', 'status:ciclo-descartar'],\n      }[estado],\n      etapa_funil2: {\n        'em-risco': 'Em risco', 'inativo': 'Inativo', 'descartar': 'Perdido por inatividade',\n      }[estado],\n    },\n  };\n}).filter(Boolean);"
+      },
+      "id": "classificar-ciclo-de-recompra",
+      "name": "Classificar Ciclo de Recompra",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: $json.etiquetas, replace_prefix: 'regua:' }) }}"
+      },
+      "id": "aplicar-etiquetas-do-ciclo",
+      "name": "Aplicar Etiquetas do Ciclo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ custom_fields: { regua_iniciada_em: $now.toISO(), regua_emails_enviados: '' } }) }}"
+      },
+      "id": "zerar-contador-da-trilha",
+      "name": "Zerar Contador da Trilha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals/by-contact/{{ $json.contato_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ pipeline: 'Pos-venda', stage: $json.etapa_funil2 }) }}"
+      },
+      "id": "mover-no-funil-pos-venda",
+      "name": "Mover no Funil Pos-venda",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "r",
+              "leftValue": "={{ $json.estado }}",
+              "rightValue": "em-risco",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "e-cliente-recorrente-em-risco?",
+      "name": "E Cliente Recorrente em Risco?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact_id: $json.contato_id, title: 'Cliente ' + $json.nome + ' ha ' + $json.dias_sem_pedido + ' dias sem pedido - ligar', due_in_hours: 24 }) }}"
+      },
+      "id": "tarefa-de-ligacao-para-o-vendedor",
+      "name": "Tarefa de Ligacao para o Vendedor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Cliente em risco merece ligacao, nao so e-mail.",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Webhook - Pedido Faturado (ERP)": {
+      "main": [
+        [
+          {
+            "node": "Dados do Pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados do Pedido": {
+      "main": [
+        [
+          {
+            "node": "Gravar Ultimo Pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar Ultimo Pedido": {
+      "main": [
+        [
+          {
+            "node": "Matricular em Onboarding (T3)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Matricular em Onboarding (T3)": {
+      "main": [
+        [
+          {
+            "node": "Criar Card no Funil Pos-venda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo Dia as 9h30": {
+      "main": [
+        [
+          {
+            "node": "Listar Clientes Ativos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Listar Clientes Ativos": {
+      "main": [
+        [
+          {
+            "node": "Separar Clientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar Clientes": {
+      "main": [
+        [
+          {
+            "node": "Classificar Ciclo de Recompra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar Ciclo de Recompra": {
+      "main": [
+        [
+          {
+            "node": "Aplicar Etiquetas do Ciclo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar Etiquetas do Ciclo": {
+      "main": [
+        [
+          {
+            "node": "Zerar Contador da Trilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zerar Contador da Trilha": {
+      "main": [
+        [
+          {
+            "node": "Mover no Funil Pos-venda",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mover no Funil Pos-venda": {
+      "main": [
+        [
+          {
+            "node": "E Cliente Recorrente em Risco?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E Cliente Recorrente em Risco?": {
+      "main": [
+        [
+          {
+            "node": "Tarefa de Ligacao para o Vendedor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "Inox Power"
+    },
+    {
+      "name": "SocialHub"
+    },
+    {
+      "name": "Pos-venda"
+    },
+    {
+      "name": "Recompra"
+    }
+  ],
+  "meta": {
+    "instanceId": "inox-power-socialhub"
+  }
+}

@@ -1,0 +1,489 @@
+{
+  "name": "Inox Power - 01 Captura Multicanal de Leads para SocialHub",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 01 - Captura multicanal de leads -> SocialHub\n\n**Inox Power | Estruturas para energia solar**\n\nTodo lead, venha de onde vier, entra por aqui: e normalizado, deduplicado pelo telefone, criado/atualizado no SocialHub, etiquetado com a origem e jogado na etapa `1. Entrada` do funil Comercial.\n\n**Antes de ativar**\n1. Crie a variavel `SOCIALHUB_API_URL` em Settings > Variables (URL base da API do SocialHub).\n2. Crie a credencial *Header Auth* `SocialHub API` com o token da sua conta.\n3. Confirme os caminhos dos endpoints na documentacao oficial da API do SocialHub - os paths abaixo sao o padrao REST e podem mudar de nome.",
+        "height": 420,
+        "width": 620,
+        "color": 7
+      },
+      "id": "sticky-96716640",
+      "name": "Sticky Note 16640",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Fontes de entrada\n\n- **Formulario do site / indicacao / feira**: aponte o POST para a URL de producao deste webhook.\n- **Meta Lead Ads**: use a integracao nativa do Meta (ou Zapier/Make) apontando para o mesmo webhook com `origem: \"meta-ads\"`.\n- **Instagram DM e WhatsApp**: ja entram direto no SocialHub, nao passam por aqui - o workflow 02 cuida deles.",
+        "height": 240,
+        "width": 620,
+        "color": 5
+      },
+      "id": "sticky-44366538",
+      "name": "Sticky Note 66538",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inoxpower/lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook---lead-multicanal",
+      "name": "Webhook - Lead Multicanal",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza leads de qualquer origem (form do site, Meta Lead Ads, indicacao, feira)\n// para um unico contrato de dados antes de gravar no SocialHub.\nconst ORIGENS = {\n  'form-site': 'origem:form-site',\n  'site': 'origem:form-site',\n  'meta': 'origem:meta-ads',\n  'meta-ads': 'origem:meta-ads',\n  'facebook': 'origem:meta-ads',\n  'instagram': 'origem:instagram-dm',\n  'instagram-dm': 'origem:instagram-dm',\n  'whatsapp': 'origem:whatsapp-site',\n  'indicacao': 'origem:indicacao',\n  'feira': 'origem:feira',\n  'prospeccao': 'origem:prospeccao',\n};\n\nfunction telefoneE164(v) {\n  if (!v) return null;\n  let d = String(v).replace(/\\D/g, '');\n  if (d.startsWith('0')) d = d.replace(/^0+/, '');\n  if (d.length === 10 || d.length === 11) d = '55' + d;      // DDD + numero\n  if (d.length === 12 || d.length === 13) return '+' + d;    // ja com DDI\n  return d ? '+' + d : null;\n}\n\nfunction soDigitos(v) { return v ? String(v).replace(/\\D/g, '') : null; }\n\nconst out = [];\nfor (const item of $input.all()) {\n  const b = item.json.body ?? item.json;          // webhook (body) ou item direto\n  const origemRaw = String(b.origem ?? b.source ?? b.utm_source ?? 'form-site').toLowerCase();\n\n  const telefone = telefoneE164(b.telefone ?? b.phone ?? b.whatsapp ?? b.phone_number);\n  const email = (b.email ?? b.email_address ?? '').trim().toLowerCase() || null;\n\n  if (!telefone && !email) continue;              // sem canal de contato, descarta\n\n  out.push({\n    json: {\n      nome: (b.nome ?? b.name ?? b.full_name ?? 'Sem nome').trim(),\n      telefone,\n      email,\n      empresa: (b.empresa ?? b.company ?? '').trim() || null,\n      cnpj: soDigitos(b.cnpj),\n      cidade: b.cidade ?? b.city ?? null,\n      uf: (b.uf ?? b.estado ?? b.state ?? '').toUpperCase().slice(0, 2) || null,\n      // campos tecnicos do formulario de orcamento\n      kwp: b.kwp ? Number(String(b.kwp).replace(',', '.')) : null,\n      modulos: b.modulos ? Number(b.modulos) : null,\n      aplicacao: b.aplicacao ?? b.tipo_telhado ?? null,\n      mensagem: b.mensagem ?? b.message ?? b.observacao ?? null,\n      // rastreio\n      origem: origemRaw,\n      etiqueta_origem: ORIGENS[origemRaw] ?? 'origem:form-site',\n      utm_campaign: b.utm_campaign ?? null,\n      utm_medium: b.utm_medium ?? null,\n      chave_dedup: telefone ?? email,\n      recebido_em: new Date().toISOString(),\n    },\n  });\n}\nreturn out;"
+      },
+      "id": "normalizar-lead",
+      "name": "Normalizar Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta a lista inicial de etiquetas a partir dos dados brutos do formulario.\n// A qualificacao fina (perfil/porte/score) fica no workflow 02.\nconst APP = {\n  'ceramico': 'app:ceramico', 'ceramica': 'app:ceramico', 'colonial': 'app:ceramico',\n  'metalico': 'app:metalico', 'trapezoidal': 'app:metalico', 'zipado': 'app:metalico',\n  'fibrocimento': 'app:fibrocimento', 'brasilit': 'app:fibrocimento',\n  'laje': 'app:laje', 'solo': 'app:solo', 'usina': 'app:solo', 'carport': 'app:carport',\n};\n\nfunction faixaPorte(kwp) {\n  if (!kwp) return null;\n  if (kwp <= 10) return 'porte:ate-10kwp';\n  if (kwp <= 75) return 'porte:10-75kwp';\n  if (kwp <= 500) return 'porte:75-500kwp';\n  return 'porte:acima-500kwp';\n}\n\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const etiquetas = [j.etiqueta_origem];\n\n  const app = APP[String(j.aplicacao ?? '').toLowerCase().trim()];\n  if (app) etiquetas.push(app);\n\n  const porte = faixaPorte(j.kwp);\n  if (porte) etiquetas.push(porte);\n\n  if (j.uf) etiquetas.push('uf:' + j.uf);\n  if (j.cnpj) etiquetas.push('perfil:pj-a-validar');\n\n  etiquetas.push('status:aguardando-qualificacao');\n\n  return { json: { ...j, etiquetas } };\n});"
+      },
+      "id": "montar-etiquetas-iniciais",
+      "name": "Montar Etiquetas Iniciais",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ phone: $json.telefone, email: $json.email }) }}"
+      },
+      "id": "buscar-contato-no-socialhub",
+      "name": "Buscar Contato no SocialHub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Dedup: procura o contato antes de criar.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "existe",
+              "leftValue": "={{ $json.data ? $json.data.length : 0 }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "contato-ja-existe?",
+      "name": "Contato ja existe?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.data[0].id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $('Montar Etiquetas Iniciais').item.json.nome, email: $('Montar Etiquetas Iniciais').item.json.email, company: $('Montar Etiquetas Iniciais').item.json.empresa, custom_fields: { cnpj: $('Montar Etiquetas Iniciais').item.json.cnpj, uf: $('Montar Etiquetas Iniciais').item.json.uf, kwp: $('Montar Etiquetas Iniciais').item.json.kwp, modulos: $('Montar Etiquetas Iniciais').item.json.modulos, ultima_origem: $('Montar Etiquetas Iniciais').item.json.origem, utm_campaign: $('Montar Etiquetas Iniciais').item.json.utm_campaign } }) }}"
+      },
+      "id": "atualizar-contato",
+      "name": "Atualizar Contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        -260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $json.nome, phone: $json.telefone, email: $json.email, company: $json.empresa, custom_fields: { cnpj: $json.cnpj, uf: $json.uf, cidade: $json.cidade, kwp: $json.kwp, modulos: $json.modulos, aplicacao: $json.aplicacao, primeira_origem: $json.origem, utm_campaign: $json.utm_campaign } }) }}"
+      },
+      "id": "criar-contato",
+      "name": "Criar Contato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        20
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cid",
+              "name": "contato_id",
+              "value": "={{ $json.data?.id ?? $json.id ?? $json.data?.[0]?.id }}",
+              "type": "string"
+            },
+            {
+              "id": "et",
+              "name": "etiquetas",
+              "value": "={{ $('Montar Etiquetas Iniciais').item.json.etiquetas }}",
+              "type": "array"
+            },
+            {
+              "id": "nm",
+              "name": "nome",
+              "value": "={{ $('Montar Etiquetas Iniciais').item.json.nome }}",
+              "type": "string"
+            },
+            {
+              "id": "tel",
+              "name": "telefone",
+              "value": "={{ $('Montar Etiquetas Iniciais').item.json.telefone }}",
+              "type": "string"
+            },
+            {
+              "id": "org",
+              "name": "origem",
+              "value": "={{ $('Montar Etiquetas Iniciais').item.json.origem }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "consolidar-contato",
+      "name": "Consolidar Contato",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1360,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: $json.etiquetas }) }}"
+      },
+      "id": "aplicar-etiquetas-de-origem",
+      "name": "Aplicar Etiquetas de Origem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        -120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Etiquetas do grupo origem/app/porte/uf.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact_id: $json.contato_id, pipeline: 'Comercial', stage: '1. Entrada', title: 'Estrutura solar - ' + $json.nome, owner: null }) }}"
+      },
+      "id": "criar-card-no-funil-comercial",
+      "name": "Criar Card no Funil Comercial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        -120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Entra sem dono: a distribuicao acontece no workflow 02, depois da qualificacao.",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/chatbots/qualificacao-inox/start",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact_id: $json.contato_id, channel: 'whatsapp', variables: { origem: $json.origem } }) }}"
+      },
+      "id": "disparar-roteiro-de-qualificacao-(chatbot)",
+      "name": "Disparar Roteiro de Qualificacao (Chatbot)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2020,
+        -120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "So faz sentido para leads que NAO vieram de conversa (form, feira, indicacao).",
+      "notesInFlow": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, contato_id: $json.contato_id }) }}",
+        "options": {}
+      },
+      "id": "responder-ao-formulario",
+      "name": "Responder ao Formulario",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2240,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Lead Multicanal": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Lead": {
+      "main": [
+        [
+          {
+            "node": "Montar Etiquetas Iniciais",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Etiquetas Iniciais": {
+      "main": [
+        [
+          {
+            "node": "Buscar Contato no SocialHub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Contato no SocialHub": {
+      "main": [
+        [
+          {
+            "node": "Contato ja existe?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contato ja existe?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Contato",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Criar Contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Contato": {
+      "main": [
+        [
+          {
+            "node": "Consolidar Contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar Contato": {
+      "main": [
+        [
+          {
+            "node": "Consolidar Contato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar Contato": {
+      "main": [
+        [
+          {
+            "node": "Aplicar Etiquetas de Origem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar Etiquetas de Origem": {
+      "main": [
+        [
+          {
+            "node": "Criar Card no Funil Comercial",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar Card no Funil Comercial": {
+      "main": [
+        [
+          {
+            "node": "Disparar Roteiro de Qualificacao (Chatbot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Disparar Roteiro de Qualificacao (Chatbot)": {
+      "main": [
+        [
+          {
+            "node": "Responder ao Formulario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "Inox Power"
+    },
+    {
+      "name": "SocialHub"
+    },
+    {
+      "name": "CRM"
+    }
+  ],
+  "meta": {
+    "instanceId": "inox-power-socialhub"
+  }
+}

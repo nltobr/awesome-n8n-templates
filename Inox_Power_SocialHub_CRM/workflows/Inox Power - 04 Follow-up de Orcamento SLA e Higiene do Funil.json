@@ -1,0 +1,630 @@
+{
+  "name": "Inox Power - 04 Follow-up de Orcamento SLA e Higiene do Funil",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 04 - Follow-up de orcamento, SLA e higiene do funil\n\nDois relogios:\n\n**A cada 15 min** - checa lead `score:A` parado na entrada. Se passou o SLA de 5 minutos sem primeira resposta, avisa o vendedor e escala para o gestor. Lead A que espera meia hora vira lead do concorrente.\n\n**Todo dia as 9h** - varre a etapa `4. Orcamento enviado`:\n- D+3 toque 1, D+7 toque 2, D+14 toque 3 (WhatsApp, uma etiqueta por toque)\n- D+21 sem resposta: move para `8. Perdido` com `perda:sem-contato` e joga na nutricao T6\n\nO funil que ninguem limpa vira relatorio mentiroso. Este workflow e a vassoura.",
+        "height": 420,
+        "width": 640,
+        "color": 7
+      },
+      "id": "sticky-35537422",
+      "name": "Sticky Note 37422",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "a-cada-15-minutos",
+      "name": "A Cada 15 Minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ pipeline: 'Comercial', stage: '1. Entrada,3. Dados do projeto', tag: 'score:A', without_reply: true }) }}"
+      },
+      "id": "leads-a-sem-atendimento",
+      "name": "Leads A Sem Atendimento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        -220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "separar-leads-a",
+      "name": "Separar Leads A",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        460,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "sla",
+              "leftValue": "={{ (Date.now() - new Date($json.created_at).getTime()) / 60000 }}",
+              "rightValue": 5,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "estourou-o-sla-de-5-min?",
+      "name": "Estourou o SLA de 5 min?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/messages/internal",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal_id: $json.id, text: '⏱️ SLA estourado: lead A de ' + $json.contact.name + ' esperando ha ' + Math.round((Date.now() - new Date($json.created_at).getTime())/60000) + ' min.' }) }}"
+      },
+      "id": "cobrar-vendedor",
+      "name": "Cobrar Vendedor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        -220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "esc",
+              "leftValue": "={{ (Date.now() - new Date($json.created_at).getTime()) / 60000 }}",
+              "rightValue": 30,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "passou-de-30-min?",
+      "name": "Passou de 30 min?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/messages/internal",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: 'gestor-comercial', text: '🚨 Lead A sem atendimento ha mais de 30 min: ' + $json.contact.name + ' (' + $json.contact.phone + ')' }) }}"
+      },
+      "id": "escalar-para-o-gestor",
+      "name": "Escalar para o Gestor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        -320
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "todo-dia-as-9h",
+      "name": "Todo Dia as 9h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendQuery": true,
+        "specifyQuery": "json",
+        "jsonQuery": "={{ JSON.stringify({ pipeline: 'Comercial', stage: '4. Orcamento enviado', limit: 500 }) }}"
+      },
+      "id": "orcamentos-enviados-em-aberto",
+      "name": "Orcamentos Enviados em Aberto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "id": "separar-orcamentos",
+      "name": "Separar Orcamentos",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Classifica cada card parado na etapa \"4. Orcamento enviado\" pelo tempo\n// sem interacao e decide a acao. O e-mail e a regua T2 ja cuida;\n// aqui e o toque de WhatsApp, que e o canal que o integrador de fato le.\nconst HOJE = new Date();\n\nreturn $input.all().map((item) => {\n  const d = item.json;\n  const ref = new Date(d.last_interaction_at ?? d.updated_at ?? d.created_at);\n  const dias = Math.floor((HOJE - ref) / 86400000);\n  const tags = d.contact?.tags ?? [];\n\n  let acao = 'nenhuma';\n  if (dias >= 21) acao = 'perder';\n  else if (dias >= 14 && !tags.includes('status:sem-resposta-3')) acao = 'toque-3';\n  else if (dias >= 7 && !tags.includes('status:sem-resposta-2')) acao = 'toque-2';\n  else if (dias >= 3 && !tags.includes('status:sem-resposta-1')) acao = 'toque-1';\n\n  const MENSAGENS = {\n    'toque-1': 'Oi {nome}, conseguiu olhar o orcamento {orc}? Se precisar de ajuste de frete ou prazo eu refaco hoje.',\n    'toque-2': '{nome}, sua cotacao {orc} vence essa semana. Quer que eu segure o preco por mais 5 dias?',\n    'toque-3': '{nome}, ultimo toque sobre o orcamento {orc}: fecha ou arquiva? Qualquer resposta serve.',\n  };\n\n  const nome = (d.contact?.name ?? '').split(' ')[0];\n  const orc = d.custom_fields?.numero_orcamento ?? '';\n\n  return {\n    json: {\n      deal_id: d.id,\n      contato_id: d.contact?.id,\n      nome: d.contact?.name,\n      dias_parado: dias,\n      acao,\n      etiqueta: acao === 'toque-1' ? 'status:sem-resposta-1'\n              : acao === 'toque-2' ? 'status:sem-resposta-2'\n              : acao === 'toque-3' ? 'status:sem-resposta-3' : null,\n      mensagem: MENSAGENS[acao] ? MENSAGENS[acao].replace('{nome}', nome).replace('{orc}', orc) : null,\n    },\n  };\n}).filter((i) => i.json.acao !== 'nenhuma');"
+      },
+      "id": "classificar-follow-up",
+      "name": "Classificar Follow-up",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "perder",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "perder (D+21)"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "tocar"
+        }
+      },
+      "id": "toque-ou-perda?",
+      "name": "Toque ou Perda?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        900,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ stage: '8. Perdido', lost_reason: 'sem-contato' }) }}"
+      },
+      "id": "marcar-como-perdido",
+      "name": "Marcar como Perdido",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: ['perda:sem-contato', 'regua:t6-nutricao'], replace_prefix: 'regua:' }) }}"
+      },
+      "id": "etiquetar-perda-e-mandar-para-nutricao",
+      "name": "Etiquetar Perda e Mandar para Nutricao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contact_id: $json.contato_id, channel: 'whatsapp', text: $json.mensagem }) }}"
+      },
+      "id": "enviar-toque-no-whatsapp",
+      "name": "Enviar Toque no WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: [$json.etiqueta] }) }}"
+      },
+      "id": "etiquetar-toque",
+      "name": "Etiquetar Toque",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1400,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/tasks",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal_id: $json.deal_id, title: 'Ligar - orcamento parado ha ' + $json.dias_parado + ' dias', due_in_hours: 4 }) }}"
+      },
+      "id": "criar-tarefa-para-o-vendedor",
+      "name": "Criar Tarefa para o Vendedor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1640,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "A Cada 15 Minutos": {
+      "main": [
+        [
+          {
+            "node": "Leads A Sem Atendimento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leads A Sem Atendimento": {
+      "main": [
+        [
+          {
+            "node": "Separar Leads A",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar Leads A": {
+      "main": [
+        [
+          {
+            "node": "Estourou o SLA de 5 min?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estourou o SLA de 5 min?": {
+      "main": [
+        [
+          {
+            "node": "Cobrar Vendedor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cobrar Vendedor": {
+      "main": [
+        [
+          {
+            "node": "Passou de 30 min?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Passou de 30 min?": {
+      "main": [
+        [
+          {
+            "node": "Escalar para o Gestor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Todo Dia as 9h": {
+      "main": [
+        [
+          {
+            "node": "Orcamentos Enviados em Aberto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Orcamentos Enviados em Aberto": {
+      "main": [
+        [
+          {
+            "node": "Separar Orcamentos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar Orcamentos": {
+      "main": [
+        [
+          {
+            "node": "Classificar Follow-up",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar Follow-up": {
+      "main": [
+        [
+          {
+            "node": "Toque ou Perda?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Toque ou Perda?": {
+      "main": [
+        [
+          {
+            "node": "Marcar como Perdido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Toque no WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar como Perdido": {
+      "main": [
+        [
+          {
+            "node": "Etiquetar Perda e Mandar para Nutricao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Toque no WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Etiquetar Toque",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Etiquetar Toque": {
+      "main": [
+        [
+          {
+            "node": "Criar Tarefa para o Vendedor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "Inox Power"
+    },
+    {
+      "name": "SocialHub"
+    },
+    {
+      "name": "Follow-up"
+    },
+    {
+      "name": "SLA"
+    }
+  ],
+  "meta": {
+    "instanceId": "inox-power-socialhub"
+  }
+}

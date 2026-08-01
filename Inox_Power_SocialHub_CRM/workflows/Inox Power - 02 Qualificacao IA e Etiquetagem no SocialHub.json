@@ -1,0 +1,819 @@
+{
+  "name": "Inox Power - 02 Qualificacao IA e Etiquetagem no SocialHub",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 02 - Qualificacao com IA -> etiquetas, etapa do funil e vendedor\n\nRecebe o fim do roteiro do chatbot do SocialHub (ou uma conversa de Instagram/WhatsApp encerrada), classifica o lead, calcula o **score deterministico**, aplica as etiquetas, move o card e distribui para o vendedor.\n\n**Divisao de responsabilidade**\n- A **IA** interpreta texto livre (perfil, aplicacao, porte, prazo).\n- A **regra** calcula o score. Assim o criterio comercial e auditavel e voce muda peso sem mexer em prompt.\n\n**Faixas**\n- `score:A` (>= 70) - vendedor em 5 min\n- `score:B` (40-69) - vendedor em 2 h + regua T1\n- `score:C` (< 40) - nutricao T6, sem consumir vendedor",
+        "height": 460,
+        "width": 640,
+        "color": 7
+      },
+      "id": "sticky-44764514",
+      "name": "Sticky Note 64514",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Enriquecimento por CNPJ\n\nSe o lead informou CNPJ, a consulta publica confirma se ele e mesmo integrador (CNAE 4321-5/00 - instalacao eletrica, 3511-5/01 - geracao) e devolve porte e situacao cadastral.\n\nIsso derruba o numero de lead que se declara integrador so para pegar tabela de revenda.",
+        "height": 230,
+        "width": 640,
+        "color": 5
+      },
+      "id": "sticky-16153972",
+      "name": "Sticky Note 53972",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "inoxpower/qualificacao",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook---fim-do-roteiro-do-chatbot",
+      "name": "Webhook - Fim do Roteiro do Chatbot",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "contato_id",
+              "value": "={{ $json.body.contact_id }}",
+              "type": "string"
+            },
+            {
+              "id": "b",
+              "name": "deal_id",
+              "value": "={{ $json.body.deal_id }}",
+              "type": "string"
+            },
+            {
+              "id": "c",
+              "name": "nome",
+              "value": "={{ $json.body.contact?.name }}",
+              "type": "string"
+            },
+            {
+              "id": "d",
+              "name": "telefone",
+              "value": "={{ $json.body.contact?.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "e",
+              "name": "email",
+              "value": "={{ $json.body.contact?.email }}",
+              "type": "string"
+            },
+            {
+              "id": "f",
+              "name": "empresa",
+              "value": "={{ $json.body.contact?.company }}",
+              "type": "string"
+            },
+            {
+              "id": "g",
+              "name": "cnpj",
+              "value": "={{ ($json.body.contact?.custom_fields?.cnpj ?? '').replace(/\\D/g, '') }}",
+              "type": "string"
+            },
+            {
+              "id": "h",
+              "name": "uf",
+              "value": "={{ $json.body.contact?.custom_fields?.uf }}",
+              "type": "string"
+            },
+            {
+              "id": "i",
+              "name": "etiqueta_origem",
+              "value": "={{ ($json.body.contact?.tags ?? []).find(t => String(t).startsWith('origem:')) ?? 'origem:whatsapp-site' }}",
+              "type": "string"
+            },
+            {
+              "id": "j",
+              "name": "transcricao",
+              "value": "={{ $json.body.transcript ?? JSON.stringify($json.body.answers ?? {}) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "dados-da-conversa",
+      "name": "Dados da Conversa",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cnpj",
+              "leftValue": "={{ $json.cnpj.length }}",
+              "rightValue": 14,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "tem-cnpj?",
+      "name": "Tem CNPJ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://www.receitaws.com.br/v1/cnpj/{{ $json.cnpj }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "consultar-cnpj-(receitaws)",
+      "name": "Consultar CNPJ (ReceitaWS)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cnae",
+              "name": "cnae",
+              "value": "={{ $json.atividade_principal?.[0]?.text ?? 'nao consultado' }}",
+              "type": "string"
+            },
+            {
+              "id": "sit",
+              "name": "situacao_cnpj",
+              "value": "={{ $json.situacao ?? 'desconhecida' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "anexar-cnae",
+      "name": "Anexar CNAE",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cnae",
+              "name": "cnae",
+              "value": "nao informado",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "sem-cnae",
+      "name": "Sem CNAE",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Voce e o pre-vendas da Inox Power, fabricante de estruturas de fixacao para energia solar (perfis, trilhos, ganchos, grampos e kits para telhado ceramico, metalico, fibrocimento, laje, solo e carport).\n\nClassifique o lead a partir da conversa abaixo. Regras:\n- \"integrador\" = empresa que instala sistemas fotovoltaicos (nosso cliente principal, compra recorrente).\n- \"distribuidor\" = revende material para integradores.\n- \"epc-usina\" = projeto de geracao acima de 500 kWp, usina de solo ou grande porte.\n- \"construtora\" = obra/incorporadora que compra via engenharia.\n- \"consumidor-final\" = pessoa fisica querendo painel na propria casa - NAO e nosso cliente direto, mas vira indicacao para integrador parceiro.\n- \"fora-de-perfil\" = concorrente, curriculo, fornecedor, spam.\n- \"tem_projeto\" = true se ele ja tem lista de material, projeto eletrico, memorial ou quantidade fechada de modulos.\n- \"compra_recorrente\" = true se ele indica volume mensal/recorrencia (\"compro todo mes\", \"fazemos X obras por mes\").\n- Se o kWp nao foi dito, estime pelo numero de modulos (1 modulo ~ 0,58 kWp) antes de escolher a faixa de porte.\n- \"prazo\": imediato = ate 15 dias / obra fechada; 30-60d = previsto; sem-data = pesquisando preco.\n- \"resumo\": 2 linhas, em portugues, do que o vendedor precisa saber antes de ligar.\n- \"proxima_acao\": a frase objetiva do que fazer agora.\n\nNome: {{ $json.nome }}\nEmpresa: {{ $json.empresa }}\nOrigem: {{ $json.etiqueta_origem }}\nUF informada: {{ $json.uf }}\nCNAE / situacao do CNPJ (se houver): {{ $json.cnae }}\n\nTranscricao / respostas do roteiro:\n{{ $json.transcricao }}",
+        "hasOutputParser": true
+      },
+      "id": "classificar-lead-(ia)",
+      "name": "Classificar Lead (IA)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        1160,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "openai-chat-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        100
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "openai",
+          "name": "OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"perfil\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"integrador\",\n        \"distribuidor\",\n        \"epc-usina\",\n        \"construtora\",\n        \"consumidor-final\",\n        \"fora-de-perfil\"\n      ]\n    },\n    \"aplicacao\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"ceramico\",\n        \"metalico\",\n        \"fibrocimento\",\n        \"laje\",\n        \"solo\",\n        \"carport\",\n        \"nao-informado\"\n      ]\n    },\n    \"porte\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"ate-10kwp\",\n        \"10-75kwp\",\n        \"75-500kwp\",\n        \"acima-500kwp\"\n      ]\n    },\n    \"prazo\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"imediato\",\n        \"30-60d\",\n        \"sem-data\"\n      ]\n    },\n    \"uf\": {\n      \"type\": \"string\"\n    },\n    \"tem_projeto\": {\n      \"type\": \"boolean\"\n    },\n    \"compra_recorrente\": {\n      \"type\": \"boolean\"\n    },\n    \"resumo\": {\n      \"type\": \"string\"\n    },\n    \"proxima_acao\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"perfil\",\n    \"aplicacao\",\n    \"porte\",\n    \"prazo\",\n    \"tem_projeto\",\n    \"compra_recorrente\",\n    \"resumo\",\n    \"proxima_acao\"\n  ]\n}"
+      },
+      "id": "schema-da-qualificacao",
+      "name": "Schema da Qualificacao",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1300,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Score deterministico. A IA classifica (interpreta texto livre);\n// o score quem calcula e a regra de negocio - assim o resultado e auditavel\n// e nao muda de humor entre uma execucao e outra.\nconst PESO_PERFIL = {\n  'integrador': 30, 'distribuidor': 30, 'epc-usina': 25,\n  'construtora': 15, 'consumidor-final': 5, 'fora-de-perfil': -50,\n};\nconst PESO_PORTE = {\n  'acima-500kwp': 25, '75-500kwp': 20, '10-75kwp': 12, 'ate-10kwp': 5,\n};\nconst PESO_PRAZO = { 'imediato': 25, '30-60d': 12, 'sem-data': 0 };\nconst PESO_ORIGEM = {\n  'origem:indicacao': 10, 'origem:feira': 8, 'origem:meta-ads': 3,\n  'origem:form-site': 3, 'origem:instagram-dm': 2, 'origem:whatsapp-site': 3,\n  'origem:prospeccao': 0,\n};\n\nreturn $input.all().map((item) => {\n  const ia = item.json.output ?? item.json;\n  const ctx = $('Dados da Conversa').item.json;\n\n  let score = 0;\n  score += PESO_PERFIL[ia.perfil] ?? 0;\n  score += PESO_PORTE[ia.porte] ?? 0;\n  score += PESO_PRAZO[ia.prazo] ?? 0;\n  if (ia.tem_projeto) score += 15;\n  if (ia.compra_recorrente) score += 20;\n  score += PESO_ORIGEM[ctx.etiqueta_origem] ?? 0;\n\n  const faixa = score >= 70 ? 'A' : score >= 40 ? 'B' : 'C';\n\n  // Etiquetas: uma por grupo, sempre com prefixo. O prefixo e o que permite\n  // segmentar campanha e regua depois sem precisar de campo customizado.\n  const etiquetas = [\n    'perfil:' + ia.perfil,\n    'porte:' + ia.porte,\n    'prazo:' + ia.prazo,\n    'score:' + faixa,\n  ];\n  if (ia.aplicacao) etiquetas.push('app:' + ia.aplicacao);\n  if (ia.uf) etiquetas.push('uf:' + ia.uf);\n  if (ia.compra_recorrente) etiquetas.push('porte:recorrente-mensal');\n  if (!ia.tem_projeto) etiquetas.push('status:aguardando-projeto');\n\n  // Etapa do funil e trilha da regua andam juntas com a faixa de score.\n  const rota = {\n    A: { etapa: '3. Dados do projeto', regua: 'regua:t1-qualificado', sla_min: 5 },\n    B: { etapa: '3. Dados do projeto', regua: 'regua:t1-qualificado', sla_min: 120 },\n    C: { etapa: '9. Nutricao', regua: 'regua:t6-nutricao', sla_min: null },\n  }[faixa];\n\n  etiquetas.push(rota.regua);\n  // Consumidor final nao e descarte: vira indicacao para integrador parceiro.\n  if (ia.perfil === 'consumidor-final') etiquetas.push('regua:t0-consumidor-final');\n\n  return {\n    json: {\n      contato_id: ctx.contato_id,\n      deal_id: ctx.deal_id,\n      nome: ctx.nome,\n      telefone: ctx.telefone,\n      email: ctx.email,\n      score,\n      faixa,\n      etiquetas: [...new Set(etiquetas.filter((t) => !t.endsWith(':null') && !t.endsWith(':undefined')))],\n      etapa: rota.etapa,\n      sla_min: rota.sla_min,\n      resumo: ia.resumo,\n      proxima_acao: ia.proxima_acao,\n      dados: ia,\n    },\n  };\n});"
+      },
+      "id": "calcular-score-e-etiquetas",
+      "name": "Calcular Score e Etiquetas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: $json.etiquetas }) }}"
+      },
+      "id": "aplicar-etiquetas-de-qualificacao",
+      "name": "Aplicar Etiquetas de Qualificacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1660,
+        -140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/notes",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ note: '[Qualificacao automatica] Score ' + $json.score + ' (' + $json.faixa + ')\\n' + $json.resumo + '\\nProxima acao: ' + $json.proxima_acao }) }}"
+      },
+      "id": "registrar-resumo-no-historico",
+      "name": "Registrar Resumo no Historico",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1880,
+        -140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.faixa }}",
+                    "rightValue": "A",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "A - quente"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.faixa }}",
+                    "rightValue": "B",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "B - morno"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.faixa }}",
+                    "rightValue": "C",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "C - frio"
+            }
+          ]
+        },
+        "options": {
+          "renameFallbackOutput": "indefinido"
+        }
+      },
+      "id": "rota-por-faixa-de-score",
+      "name": "Rota por Faixa de Score",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2100,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals/{{ $json.deal_id }}/assign",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ strategy: 'round_robin', team: 'Comercial', prefer_attribute: 'uf', value: ($json.dados.uf || null) }) }}"
+      },
+      "id": "atribuir-vendedor-(rodizio-por-uf)",
+      "name": "Atribuir Vendedor (rodizio por UF)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2360,
+        -360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ stage: $json.etapa }) }}"
+      },
+      "id": "mover-para-dados-do-projeto",
+      "name": "Mover para Dados do Projeto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        -360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/messages/internal",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ deal_id: $json.deal_id, text: '🔥 LEAD A (' + $json.score + ' pts) - ' + $json.nome + '\\n' + $json.resumo + '\\nSLA: responder em 5 minutos.' }) }}"
+      },
+      "id": "alertar-vendedor---sla-5-min",
+      "name": "Alertar Vendedor - SLA 5 min",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2820,
+        -360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ stage: $json.etapa }) }}"
+      },
+      "id": "mover-para-dados-do-projeto-(b)",
+      "name": "Mover para Dados do Projeto (B)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2360,
+        -140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/contacts/{{ $json.contato_id }}/tags",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tags: ['regua:t1-qualificado'] }) }}"
+      },
+      "id": "enfileirar-regua-t1",
+      "name": "Enfileirar Regua T1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        -140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $vars.SOCIALHUB_API_URL }}/deals/{{ $json.deal_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ stage: '9. Nutricao', owner: null }) }}"
+      },
+      "id": "mover-para-nutricao",
+      "name": "Mover para Nutricao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2360,
+        80
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "socialhub-api",
+          "name": "SocialHub API (Header Auth)"
+        }
+      },
+      "notes": "Lead C nao consome vendedor: fica na regua T6 ate esquentar.",
+      "notesInFlow": true
+    }
+  ],
+  "connections": {
+    "Webhook - Fim do Roteiro do Chatbot": {
+      "main": [
+        [
+          {
+            "node": "Dados da Conversa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados da Conversa": {
+      "main": [
+        [
+          {
+            "node": "Tem CNPJ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem CNPJ?": {
+      "main": [
+        [
+          {
+            "node": "Consultar CNPJ (ReceitaWS)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sem CNAE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar CNPJ (ReceitaWS)": {
+      "main": [
+        [
+          {
+            "node": "Anexar CNAE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anexar CNAE": {
+      "main": [
+        [
+          {
+            "node": "Classificar Lead (IA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sem CNAE": {
+      "main": [
+        [
+          {
+            "node": "Classificar Lead (IA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar Lead (IA)": {
+      "main": [
+        [
+          {
+            "node": "Calcular Score e Etiquetas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular Score e Etiquetas": {
+      "main": [
+        [
+          {
+            "node": "Aplicar Etiquetas de Qualificacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar Etiquetas de Qualificacao": {
+      "main": [
+        [
+          {
+            "node": "Registrar Resumo no Historico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar Resumo no Historico": {
+      "main": [
+        [
+          {
+            "node": "Rota por Faixa de Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rota por Faixa de Score": {
+      "main": [
+        [
+          {
+            "node": "Atribuir Vendedor (rodizio por UF)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mover para Dados do Projeto (B)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mover para Nutricao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atribuir Vendedor (rodizio por UF)": {
+      "main": [
+        [
+          {
+            "node": "Mover para Dados do Projeto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mover para Dados do Projeto": {
+      "main": [
+        [
+          {
+            "node": "Alertar Vendedor - SLA 5 min",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mover para Dados do Projeto (B)": {
+      "main": [
+        [
+          {
+            "node": "Enfileirar Regua T1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Classificar Lead (IA)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schema da Qualificacao": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Classificar Lead (IA)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "Inox Power"
+    },
+    {
+      "name": "SocialHub"
+    },
+    {
+      "name": "IA"
+    },
+    {
+      "name": "Qualificacao"
+    }
+  ],
+  "meta": {
+    "instanceId": "inox-power-socialhub"
+  }
+}
